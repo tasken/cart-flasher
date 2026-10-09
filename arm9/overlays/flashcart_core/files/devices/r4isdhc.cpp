@@ -252,7 +252,7 @@ public:
     R4iSDHC() : Flashcart("R4iSDHC family", "r4isdhc", 0x200000), cart_type(1) { }
 
     const char* getAuthor() {
-        return "handsomematt, Rai-chan, Kitlith, stuckpixel, angelsl, tasken";
+        return "handsomematt, Rai-chan, Kitlith, stuckpixel, angelsl, Tasken";
     }
 
     const char* getDescription() {

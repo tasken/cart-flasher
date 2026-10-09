@@ -438,7 +438,7 @@ public:
     Datel() : Flashcart("Datel", "datel", 0) {}
 
     const char *getAuthor() override {
-        return "ApacheThunder, edo9300, tasken";
+        return "ApacheThunder, edo9300, Tasken";
     }
 
     const char *getDescription() override {

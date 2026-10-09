@@ -488,7 +488,7 @@ public:
           m_recoveryProfile(nullptr), m_flashCapacity(0) { }
 
     const char* getAuthor() {
-        return "ntrteam et al., tasken";
+        return "ntrteam et al., Tasken";
     }
 
     const char* getDescription() {

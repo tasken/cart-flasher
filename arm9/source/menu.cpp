@@ -62,7 +62,7 @@ void print_boot_msg(void)
 	// The old y=160 position put the final 10px line at y=180, overlapping
 	// the footer at 182.
 	DrawStringF(TOP_SCREEN, FONT_WIDTH, SCREEN_HEIGHT - (FONT_HEIGHT * 5),
-		COLOR_GREY, "Developed by @tasken\n%s build - Commit: %s\nBased on work by jason0597 & DS-Homebrew",
+		COLOR_GREY, "By Tasken\n%s build - Commit: %s\nBased on work by jason0597 & DS-Homebrew",
 		CART_FLASHER_BUILD_KIND, CART_FLASHER_COMMIT);
 
 	while (true)

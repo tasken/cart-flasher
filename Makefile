@@ -24,7 +24,7 @@ export CART_FLASHER_BUILD_KIND
 
 GAME_TITLE     := Cart-Flasher
 GAME_SUBTITLE  := Flashcart Backup and Restore
-GAME_AUTHOR    := Nimbo
+GAME_AUTHOR    := Tasken
 GAME_ICON      := resources/icon.png
 
 GAME_FULL_TITLE := $(GAME_TITLE);$(GAME_SUBTITLE);$(GAME_AUTHOR)

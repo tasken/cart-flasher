@@ -131,7 +131,7 @@ protected:
 public:
     AK2i() : Flashcart("Acekard 2i", "ak2i", 0x200000) { }
 
-    const char *getAuthor() { return "Kitlith, Normmatt, ApacheThunder, tasken"; }
+    const char *getAuthor() { return "Kitlith, Normmatt, ApacheThunder, Tasken"; }
     const char *getDescription() {
         return "Works with:\n"
                " * Acekard 2i HW-44\n"
