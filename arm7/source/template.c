@@ -62,8 +62,10 @@ int main() {
 	ledBlink(0);
 
 	irqInit();
-	// Start the RTC tracking IRQ
-	initClockIRQTimer(LIBNDS_DEFAULT_TIMER_RTC);
+	// Runs the RTC task below. Uses hardware timers 2 and 3.
+	systemCounterSetup();
+	// Start the RTC tracking task
+	initClockIRQSystemTask();
 	fifoInit();
 	touchInit();
 
