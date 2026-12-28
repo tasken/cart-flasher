@@ -27,3 +27,19 @@ readback, and cold boot. It therefore uses the normal full-image write path.
 Its banner profile is app-owned in `source/banner_ops.cpp`, where the complete
 page map, `ADLE` header, virtual banner pointer, and current banner CRC must
 match before it reads, modifies, or verifies raw block `0x120000-0x120FFF`.
+
+## Acekard 2i boot-sector flash
+
+HW-81 clones such as the R4i Ultra can carry a boot-sector flash instead of the
+uniform SST39VF1681. Its first or last 64 KiB is split into 16, 8, 8 and 32 KiB
+sectors, and one erase command clears only one of them. Programming the rest
+then left the flash busy forever.
+
+On HW-81 the Acekard 2i driver now erases at every possible sector start in the
+first and last 64 KiB. Uniform parts take the same erase again there and are
+otherwise unchanged. It compares every block with the source after programming,
+and limits the busy wait so a failure returns an error.
+
+Blank HW-81 flash reads as a scrambled pattern instead of `0xFF`, so the driver
+does not check for blank blocks. Writing is confirmed on an R4i Ultra with the
+split at the start of the flash. Parts split at the end are only simulated.

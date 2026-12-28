@@ -24,6 +24,14 @@ protected:
     static const uint8_t ak2i_cmdWriteByteFlash81[8];
 
     static const uint32_t page_size = 0x10000;
+    static const uint32_t read_size = 0x200;
+
+    // Busy polls allowed before an operation counts as failed. One poll is at
+    // least 16 byte clocks at 6.7 MHz (2.4 us), so these are minimum times:
+    // about 12 s per erase and 9.8 ms per byte. Slow 16 Mbit boot-sector parts
+    // allow up to 8 s and 300 us.
+    static const uint32_t erase_poll_limit = 5000000;
+    static const uint32_t write_poll_limit = 4096;
 
     uint32_t m_ak2i_hwrevision;
 
@@ -37,16 +45,21 @@ protected:
         return true;
     }
 
-    bool a2ki_wait_flash_busy() {
-        uint32_t state;
+    // The limit matters: programming a 0 bit back to 1 is impossible without an
+    // erase, and the flash then reports busy forever.
+    bool a2ki_wait_flash_busy(uint32_t poll_limit) {
+        uint32_t state = 0;
         do {
+            if (poll_limit-- == 0) {
+                logMessage(LOG_ERR, "AK2i: flash stayed busy, state 0x%08x", state);
+                return false;
+            }
             // I've been trying to get down to the bottom of this delay for a while
             // hopefully soon it will no longer be needed.
             // ioDelay( 16 * 10 );
             if (!a2ki_command(ak2i_cmdWaitFlashBusy, &state, 4, 4, "waitFlashBusy")) {
                 return false;
             }
-            logMessage(LOG_DEBUG, "AK2i: waitFlashBusy = 0x%08x", state);
         } while ((state & 1) != 0);
         return true;
     }
@@ -91,7 +104,7 @@ protected:
             logMessage(LOG_ERR, "AK2i: erase failed at 0x%08x", address);
             return false;
         }
-        if (!a2ki_wait_flash_busy()) {
+        if (!a2ki_wait_flash_busy(erase_poll_limit)) {
             logMessage(LOG_ERR, "AK2i: erase poll failed at 0x%08x", address);
             return false;
         }
@@ -121,9 +134,91 @@ protected:
             logMessage(LOG_ERR, "AK2i: write failed at 0x%08x", address);
             return false;
         }
-        if (!a2ki_wait_flash_busy()) {
+        if (!a2ki_wait_flash_busy(write_poll_limit)) {
             logMessage(LOG_ERR, "AK2i: write poll failed at 0x%08x", address);
             return false;
+        }
+        return true;
+    }
+
+    bool a2ki_begin_read() {
+        if (!a2ki_command(ak2i_cmdLockFlash, nullptr, 0, 0, "read lock flash")) {
+            return false;
+        }
+
+        if (m_ak2i_hwrevision == 0x81818181 &&
+            !a2ki_command(ak2i_cmdSetFlash1681_81, nullptr, 0, 20, "read select flash 1681")) {
+            return false;
+        }
+        if (!a2ki_command(ak2i_cmdSetMapTableAddress, nullptr, 0, 0,
+                          "read set map table address")) {
+            return false;
+        }
+        return true;
+    }
+
+    bool a2ki_begin_write() {
+        if (!a2ki_command(ak2i_cmdUnlockFlash, nullptr, 0, 0, "write unlock flash") ||
+            !a2ki_command(ak2i_cmdUnlockASIC, nullptr, 0, 0, "write unlock ASIC")) {
+            return false;
+        }
+
+        if (m_ak2i_hwrevision == 0x81818181 &&
+            !a2ki_command(ak2i_cmdSetFlash1681_81, nullptr, 0, 20, "write select flash 1681")) {
+            return false;
+        }
+        if (!a2ki_command(ak2i_cmdSetMapTableAddress, nullptr, 0, 0,
+                          "write set map table address")) {
+            return false;
+        }
+        return true;
+    }
+
+    // Some HW-81 carts, such as the R4i Ultra, have a boot-sector flash whose
+    // first or last 64 KiB is split into 16, 8, 8 and 32 KiB sectors. An erase
+    // command clears only the sector it addresses, so erase at every possible
+    // sector start in those two blocks. On uniform 64 KiB parts the extra
+    // commands erase the same block again. Reading back cannot tell whether an
+    // erase worked, because blank HW-81 flash reads as a scrambled pattern
+    // instead of 0xFF.
+    bool a2ki_erase_block(uint32_t block) {
+        static const uint32_t bottom_sectors[] = {0x0000, 0x4000, 0x6000, 0x8000};
+        static const uint32_t top_sectors[] = {0x0000, 0x8000, 0xA000, 0xC000};
+        const uint32_t *sectors = bottom_sectors;
+        uint32_t count = 1;
+
+        if (m_ak2i_hwrevision == 0x81818181) {
+            if (block == 0) {
+                count = 4;
+            } else if (block == m_max_length - page_size) {
+                sectors = top_sectors;
+                count = 4;
+            }
+        }
+        for (uint32_t i = 0; i < count; ++i) {
+            if (!a2ki_erase(block + sectors[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool a2ki_verify_block(uint32_t block, const uint8_t *expected) {
+        alignas(4) uint8_t data[read_size];
+        if (!a2ki_begin_read()) {
+            return false;
+        }
+        for (uint32_t offset = 0; offset < page_size; offset += read_size) {
+            if (!a2ki_read(data, block + offset)) {
+                return false;
+            }
+            for (uint32_t i = 0; i < read_size; ++i) {
+                if (data[i] != expected[offset + i]) {
+                    logMessage(LOG_ERR, "AK2i: verify failed at 0x%08x: read %02x, want %02x",
+                               block + offset + i, data[i], expected[offset + i]);
+                    return false;
+                }
+            }
         }
         return true;
     }
@@ -199,16 +294,7 @@ public:
     bool readFlash(uint32_t address, uint32_t length, uint8_t *buffer)
     {
         logMessage(LOG_INFO, "AK2i: readFlash(addr=0x%08x, size=0x%x)", address, length);
-        if (!a2ki_command(ak2i_cmdLockFlash, nullptr, 0, 0, "read lock flash")) {
-            return false;
-        }
-
-        if (m_ak2i_hwrevision == 0x81818181 &&
-            !a2ki_command(ak2i_cmdSetFlash1681_81, nullptr, 0, 20, "read select flash 1681")) {
-            return false;
-        }
-        if (!a2ki_command(ak2i_cmdSetMapTableAddress, nullptr, 0, 0,
-                          "read set map table address")) {
+        if (!a2ki_begin_read()) {
             return false;
         }
 
@@ -225,23 +311,9 @@ public:
     bool writeFlash(uint32_t address, uint32_t length, const uint8_t *buffer)
     {
         logMessage(LOG_INFO, "AK2i: writeFlash(addr=0x%08x, size=0x%x)", address, length);
-        if (!a2ki_command(ak2i_cmdUnlockFlash, nullptr, 0, 0, "write unlock flash") ||
-            !a2ki_command(ak2i_cmdUnlockASIC, nullptr, 0, 0, "write unlock ASIC")) {
-            return false;
-        }
-
-        if (m_ak2i_hwrevision == 0x81818181 &&
-            !a2ki_command(ak2i_cmdSetFlash1681_81, nullptr, 0, 20, "write select flash 1681")) {
-            return false;
-        }
-        if (!a2ki_command(ak2i_cmdSetMapTableAddress, nullptr, 0, 0,
-                          "write set map table address")) {
-            return false;
-        }
-
         for (uint32_t addr=0; addr < length; addr+=page_size)
         {
-            if (!a2ki_erase(address + addr)) {
+            if (!a2ki_begin_write() || !a2ki_erase_block(address + addr)) {
                 return false;
             }
 
@@ -250,6 +322,10 @@ public:
                     return false;
                 }
                 showProgress(addr+i+1,length, "Writing");
+            }
+
+            if (!a2ki_verify_block(address + addr, buffer + addr)) {
+                return false;
             }
         }
 
